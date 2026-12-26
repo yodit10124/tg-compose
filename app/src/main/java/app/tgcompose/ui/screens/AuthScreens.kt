@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -43,11 +48,18 @@ private fun AuthScaffold(
     subtitle: String,
     content: @Composable () -> Unit,
 ) {
+    // Scrollable (landscape / small height / keyboard), width capped on
+    // tablets, insets respected for edge-to-edge.
+    Box(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .widthIn(max = 480.dp)
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 48.dp),
+            .padding(horizontal = 28.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -72,6 +84,7 @@ private fun AuthScaffold(
         )
         Spacer(Modifier.height(32.dp))
         content()
+    }
     }
 }
 
@@ -127,7 +140,7 @@ fun ApiSetupScreen(
         Button(
             onClick = { apiId.toIntOrNull()?.let { onSave(it, apiHash) } },
             enabled = apiId.toIntOrNull() != null && apiHash.length >= 16,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) { Text("保存并继续") }
         Spacer(Modifier.height(12.dp))
         TextButton(onClick = onUseDemo) { Text("先用演示模式看看") }
@@ -174,7 +187,7 @@ fun PhoneScreen(
         Button(
             onClick = { onSubmit("$countryCode$number") },
             enabled = number.length >= 5,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) { Text("下一步") }
         Spacer(Modifier.height(12.dp))
         if (realMode) {
@@ -229,7 +242,7 @@ fun CodeScreen(
         Button(
             onClick = { onSubmit(code) },
             enabled = code.length >= 5,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) { Text("验证") }
     }
 }
@@ -262,7 +275,7 @@ fun PasswordScreen(
         Button(
             onClick = { onSubmit(password) },
             enabled = password.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) { Text("登录") }
     }
 }
@@ -294,7 +307,19 @@ fun RegisterScreen(
         Button(
             onClick = { onSubmit(firstName, lastName) },
             enabled = firstName.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) { Text("注册") }
+    }
+}
+
+
+@androidx.compose.ui.tooling.preview.Preview(name = "Login 360x640", widthDp = 360, heightDp = 640)
+@androidx.compose.ui.tooling.preview.Preview(name = "Login 393x873", widthDp = 393, heightDp = 873)
+@androidx.compose.ui.tooling.preview.Preview(name = "Login 412x915", widthDp = 412, heightDp = 915)
+@androidx.compose.ui.tooling.preview.Preview(name = "Login 800x1280", widthDp = 800, heightDp = 1280)
+@Composable
+private fun PhoneScreenPreview() {
+    app.tgcompose.ui.theme.TGComposeTheme {
+        PhoneScreen(onSubmit = {})
     }
 }

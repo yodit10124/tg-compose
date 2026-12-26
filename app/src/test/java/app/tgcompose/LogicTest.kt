@@ -4,7 +4,10 @@ import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.ChatFolder
 import app.tgcompose.data.model.ChatType
 import app.tgcompose.data.model.filterChats
+import app.tgcompose.ui.components.WindowWidthClass
 import app.tgcompose.ui.components.avatarColorIndex
+import app.tgcompose.ui.components.windowWidthClassFor
+import androidx.compose.ui.unit.dp
 import app.tgcompose.ui.theme.useDynamicColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,5 +52,22 @@ class LogicTest {
         assertTrue(useDynamicColor(requested = true, sdkInt = 35))
         assertFalse(useDynamicColor(requested = true, sdkInt = 30))
         assertFalse(useDynamicColor(requested = false, sdkInt = 35))
+    }
+
+    @Test
+    fun windowWidthClassBreakpoints() {
+        // Mainstream phones portrait
+        assertEquals(WindowWidthClass.COMPACT, windowWidthClassFor(320.dp))
+        assertEquals(WindowWidthClass.COMPACT, windowWidthClassFor(360.dp))
+        assertEquals(WindowWidthClass.COMPACT, windowWidthClassFor(393.dp))
+        assertEquals(WindowWidthClass.COMPACT, windowWidthClassFor(412.dp))
+        assertEquals(WindowWidthClass.COMPACT, windowWidthClassFor(599.dp))
+        // Large phone landscape / foldable unfolded / small tablet
+        assertEquals(WindowWidthClass.MEDIUM, windowWidthClassFor(600.dp))
+        assertEquals(WindowWidthClass.MEDIUM, windowWidthClassFor(800.dp))
+        assertEquals(WindowWidthClass.MEDIUM, windowWidthClassFor(839.dp))
+        // Tablet
+        assertEquals(WindowWidthClass.EXPANDED, windowWidthClassFor(840.dp))
+        assertEquals(WindowWidthClass.EXPANDED, windowWidthClassFor(1280.dp))
     }
 }

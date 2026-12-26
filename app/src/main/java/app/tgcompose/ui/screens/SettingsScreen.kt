@@ -2,7 +2,9 @@ package app.tgcompose.ui.screens
 
 import android.os.Build
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -46,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tgcompose.data.model.CurrentUser
 import app.tgcompose.ui.components.Avatar
@@ -63,6 +68,7 @@ fun SettingsScreen(
     realMode: Boolean = false,
     onSwitchMode: (Boolean) -> Unit = {},
     onSaveApi: (Int, String) -> Unit = { _, _ -> },
+    bottomContentPadding: Dp = 16.dp,
 ) {
     var showThemeDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -72,7 +78,12 @@ fun SettingsScreen(
     Scaffold(
         topBar = { TopAppBar(title = { Text("设置", fontWeight = FontWeight.SemiBold) }) }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        // Cap content width on tablets / landscape so rows don't stretch.
+        Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.widthIn(max = 640.dp).fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomContentPadding),
+        ) {
             item {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
@@ -81,7 +92,7 @@ fun SettingsScreen(
                     Avatar(title = user.name, size = 64.dp)
                     Spacer(Modifier.width(16.dp))
                     Column {
-                        Text(user.name, style = MaterialTheme.typography.titleLarge,
+                        Text(user.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontWeight = FontWeight.Bold)
                         Text(
                             listOfNotNull(user.phone, user.username).joinToString(" · "),
@@ -160,12 +171,13 @@ fun SettingsScreen(
                     danger = true, onClick = { showLogoutDialog = true },
                 )
                 Text(
-                    "TG Compose 0.2.0 · 第三方客户端（" + (if (realMode) "真实模式 · TDLib" else "演示模式") + "）",
+                    "TG Compose 0.3.0 · 第三方客户端（" + (if (realMode) "真实模式 · TDLib" else "演示模式") + "）",
                     Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
         }
     }
 
@@ -324,8 +336,10 @@ private fun SwitchRow(
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.size(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.ChatFolder
@@ -69,6 +71,8 @@ fun ChatListScreen(
     onTogglePin: (Long) -> Unit,
     onToggleMute: (Long) -> Unit,
     onToggleArchive: (Long) -> Unit,
+    bottomContentPadding: Dp = 16.dp,
+    selectedChatId: Long? = null,
 ) {
     var folder by remember { mutableStateOf(ChatFolder.ALL) }
     var query by remember { mutableStateOf("") }
@@ -86,7 +90,11 @@ fun ChatListScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onNewMessage) {
+            FloatingActionButton(
+                onClick = onNewMessage,
+                // Sit above the floating liquid-glass tab bar.
+                modifier = Modifier.padding(bottom = bottomContentPadding - 16.dp),
+            ) {
                 Icon(Icons.Filled.Edit, contentDescription = "新消息")
             }
         },
@@ -112,7 +120,10 @@ fun ChatListScreen(
                     )
                 }
             }
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = bottomContentPadding),
+            ) {
                 if (archivedCount > 0 && query.isBlank()) {
                     item(key = "archived") {
                         Row(
@@ -145,6 +156,7 @@ fun ChatListScreen(
                 items(visible, key = { it.id }) { chat ->
                     ChatRow(
                         chat = chat,
+                        selected = chat.id == selectedChatId,
                         onClick = { onOpenChat(chat.id) },
                         onTogglePin = { onTogglePin(chat.id) },
                         onToggleMute = { onToggleMute(chat.id) },
@@ -170,6 +182,7 @@ fun ChatListScreen(
 @Composable
 fun ChatRow(
     chat: Chat,
+    selected: Boolean = false,
     onClick: () -> Unit,
     onTogglePin: () -> Unit = {},
     onToggleMute: () -> Unit = {},
@@ -180,6 +193,10 @@ fun ChatRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    else androidx.compose.ui.graphics.Color.Transparent
+                )
                 .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -287,7 +304,7 @@ fun ArchivedScreen(
             )
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             items(chats.filter { it.archived }, key = { it.id }) { chat ->
                 ChatRow(chat = chat, onClick = { onOpenChat(chat.id) },
                     onToggleArchive = { onToggleArchive(chat.id) })
@@ -330,7 +347,7 @@ fun SearchScreen(
             )
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             if (query.isBlank()) {
                 item {
                     Column(Modifier.padding(16.dp)) {
@@ -369,7 +386,7 @@ fun NewMessageScreen(
             )
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 EntryRow(Icons.Filled.Group, "新建群组", "创建多人聊天")
                 EntryRow(Icons.Filled.Campaign, "新建频道", "向订阅者广播消息")

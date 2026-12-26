@@ -1,25 +1,37 @@
 package app.tgcompose.ui.navigation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -34,6 +46,11 @@ import app.tgcompose.data.model.AuthState
 import app.tgcompose.data.model.CurrentUser
 import app.tgcompose.ui.AppViewModel
 import app.tgcompose.ui.ChatViewModel
+import app.tgcompose.ui.components.GlassBarContentPadding
+import app.tgcompose.ui.components.GlassTab
+import app.tgcompose.ui.components.LiquidGlassBottomBar
+import app.tgcompose.ui.components.WindowWidthClass
+import app.tgcompose.ui.components.windowWidthClassFor
 import app.tgcompose.ui.screens.ApiSetupScreen
 import app.tgcompose.ui.screens.ArchivedScreen
 import app.tgcompose.ui.screens.CallsScreen
@@ -49,6 +66,8 @@ import app.tgcompose.ui.screens.RegisterScreen
 import app.tgcompose.ui.screens.SearchScreen
 import app.tgcompose.ui.screens.SettingsScreen
 import app.tgcompose.ui.theme.AppSettings
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 
 object Routes {
     const val CHATS = "chats"
@@ -63,13 +82,6 @@ object Routes {
     fun chat(id: Long) = "chat/$id"
     fun profile(id: Long) = "profile/$id"
 }
-
-private val BottomTabs = listOf(
-    Routes.CHATS to ("聊天" to Icons.AutoMirrored.Filled.Chat),
-    Routes.CONTACTS to ("联系人" to Icons.Filled.Person),
-    Routes.CALLS to ("通话" to Icons.Filled.Call),
-    Routes.SETTINGS to ("设置" to Icons.Filled.Settings),
-)
 
 @Composable
 fun AppRoot(
@@ -147,131 +159,247 @@ private fun MainNav(
     val totalUnread by appViewModel.totalUnread.collectAsState()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val showBottomBar = BottomTabs.any { it.first == currentRoute }
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    BottomTabs.forEach { (route, labelIcon) ->
-                        val (label, icon) = labelIcon
-                        NavigationBarItem(
-                            selected = currentRoute == route,
-                            onClick = {
-                                navController.navigate(route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                if (route == Routes.CHATS && totalUnread > 0) {
-                                    BadgedBox(badge = { Badge { Text(totalUnread.toString()) } }) {
-                                        Icon(icon, contentDescription = label)
-                                    }
+    val tabs = listOf(
+        GlassTab(Routes.CHATS, "聊天", Icons.AutoMirrored.Filled.Chat, badge = totalUnread),
+        GlassTab(Routes.CONTACTS, "联系人", Icons.Filled.Person),
+        GlassTab(Routes.CALLS, "通话", Icons.Filled.Call),
+        GlassTab(Routes.SETTINGS, "设置", Icons.Filled.Settings),
+    )
+    val showBottomBar = tabs.any { it.route == currentRoute }
+    // Backdrop-blur source: page content scrolls under the floating glass bar.
+    val hazeState = remember { HazeState() }
+    // Two-pane (medium/expanded) selected chat; unused on compact phones.
+    var selectedChatId by remember { mutableStateOf<Long?>(null) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val widthClass = windowWidthClassFor(maxWidth)
+        val twoPane = widthClass != WindowWidthClass.COMPACT
+        val listPaneWidth = if (widthClass == WindowWidthClass.EXPANDED) 400.dp else 360.dp
+
+        // Open a chat: detail pane side-by-side on wide screens,
+        // full-screen navigation on phones.
+        fun openChat(chatId: Long) {
+            if (twoPane) {
+                selectedChatId = chatId
+                if (currentRoute != Routes.CHATS) {
+                    navController.navigate(Routes.CHATS) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            } else {
+                navController.navigate(Routes.chat(chatId))
+            }
+        }
+
+        Box(Modifier.fillMaxSize()) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.CHATS,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .haze(hazeState),
+            ) {
+                composable(Routes.CHATS) {
+                    if (twoPane) {
+                        Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.width(listPaneWidth).fillMaxHeight()) {
+                                ChatListScreen(
+                                    chats = chats, archivedCount = archivedCount,
+                                    onOpenChat = { selectedChatId = it },
+                                    onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                                    onOpenArchived = { navController.navigate(Routes.ARCHIVED) },
+                                    onNewMessage = { navController.navigate(Routes.NEW_MESSAGE) },
+                                    onTogglePin = appViewModel::togglePin,
+                                    onToggleMute = appViewModel::toggleMute,
+                                    onToggleArchive = appViewModel::toggleArchive,
+                                    bottomContentPadding = GlassBarContentPadding,
+                                    selectedChatId = selectedChatId,
+                                )
+                            }
+                            VerticalDivider()
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                val selected = selectedChatId
+                                if (selected == null) {
+                                    EmptyDetailPane()
                                 } else {
-                                    Icon(icon, contentDescription = label)
+                                    ChatDetailPane(
+                                        chatId = selected,
+                                        showBackButton = false,
+                                        onBack = { selectedChatId = null },
+                                        onOpenProfile = {
+                                            navController.navigate(Routes.profile(selected))
+                                        },
+                                    )
                                 }
-                            },
-                            label = { Text(label) },
+                            }
+                        }
+                    } else {
+                        ChatListScreen(
+                            chats = chats, archivedCount = archivedCount,
+                            onOpenChat = { navController.navigate(Routes.chat(it)) },
+                            onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                            onOpenArchived = { navController.navigate(Routes.ARCHIVED) },
+                            onNewMessage = { navController.navigate(Routes.NEW_MESSAGE) },
+                            onTogglePin = appViewModel::togglePin,
+                            onToggleMute = appViewModel::toggleMute,
+                            onToggleArchive = appViewModel::toggleArchive,
+                            bottomContentPadding = GlassBarContentPadding,
                         )
                     }
                 }
+                composable(Routes.CONTACTS) {
+                    ContactsScreen(
+                        contacts = contacts,
+                        onOpenChat = { openChat(it) },
+                        bottomContentPadding = GlassBarContentPadding,
+                    )
+                }
+                composable(Routes.CALLS) {
+                    CallsScreen(calls = calls, bottomContentPadding = GlassBarContentPadding)
+                }
+                composable(Routes.SETTINGS) {
+                    val mode by appViewModel.mode.collectAsState()
+                    SettingsScreen(
+                        user = user, settings = settings,
+                        onSettingsChange = onSettingsChange,
+                        onOpenSaved = {
+                            appViewModel.savedMessagesChatId()?.let { openChat(it) }
+                        },
+                        onLogOut = appViewModel::logOut,
+                        realMode = mode == BackendMode.REAL,
+                        onSwitchMode = { real ->
+                            appViewModel.switchMode(
+                                if (real) BackendMode.REAL else BackendMode.DEMO
+                            )
+                        },
+                        onSaveApi = appViewModel::saveApiCredentials,
+                        bottomContentPadding = GlassBarContentPadding,
+                    )
+                }
+                composable(Routes.SEARCH) {
+                    SearchScreen(chats = chats,
+                        onBack = { navController.popBackStack() },
+                        onOpenChat = { openChat(it) })
+                }
+                composable(Routes.ARCHIVED) {
+                    ArchivedScreen(chats = chats,
+                        onBack = { navController.popBackStack() },
+                        onOpenChat = { openChat(it) },
+                        onToggleArchive = appViewModel::toggleArchive)
+                }
+                composable(Routes.NEW_MESSAGE) {
+                    NewMessageScreen(contacts = contacts,
+                        onBack = { navController.popBackStack() },
+                        onOpenChat = { openChat(it) })
+                }
+                composable(
+                    Routes.CHAT,
+                    arguments = listOf(navArgument("chatId") { type = NavType.LongType }),
+                ) { entry ->
+                    val chatId = entry.arguments?.getLong("chatId") ?: 0L
+                    ChatDetailPane(
+                        chatId = chatId,
+                        showBackButton = true,
+                        onBack = { navController.popBackStack() },
+                        onOpenProfile = { navController.navigate(Routes.profile(chatId)) },
+                    )
+                }
+                composable(
+                    Routes.PROFILE,
+                    arguments = listOf(navArgument("chatId") { type = NavType.LongType }),
+                ) { entry ->
+                    val chatId = entry.arguments?.getLong("chatId") ?: 0L
+                    ProfileScreen(
+                        chat = chats.firstOrNull { it.id == chatId },
+                        members = contacts,
+                        onBack = { navController.popBackStack() },
+                        onToggleMute = { appViewModel.toggleMute(chatId) },
+                    )
+                }
+            }
+
+            // Floating liquid-glass tab bar, detached from the screen edges;
+            // list content scrolls underneath the frosted glass.
+            if (showBottomBar) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LiquidGlassBottomBar(
+                        tabs = tabs,
+                        selectedRoute = currentRoute,
+                        onSelect = { route ->
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        hazeState = hazeState,
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth(),
+                    )
+                }
             }
         }
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.CHATS,
-            modifier = Modifier.padding(padding),
-        ) {
-            composable(Routes.CHATS) {
-                ChatListScreen(
-                    chats = chats, archivedCount = archivedCount,
-                    onOpenChat = { navController.navigate(Routes.chat(it)) },
-                    onOpenSearch = { navController.navigate(Routes.SEARCH) },
-                    onOpenArchived = { navController.navigate(Routes.ARCHIVED) },
-                    onNewMessage = { navController.navigate(Routes.NEW_MESSAGE) },
-                    onTogglePin = appViewModel::togglePin,
-                    onToggleMute = appViewModel::toggleMute,
-                    onToggleArchive = appViewModel::toggleArchive,
-                )
-            }
-            composable(Routes.CONTACTS) {
-                ContactsScreen(contacts = contacts,
-                    onOpenChat = { navController.navigate(Routes.chat(it)) })
-            }
-            composable(Routes.CALLS) { CallsScreen(calls = calls) }
-            composable(Routes.SETTINGS) {
-                val mode by appViewModel.mode.collectAsState()
-                SettingsScreen(
-                    user = user, settings = settings,
-                    onSettingsChange = onSettingsChange,
-                    onOpenSaved = {
-                        appViewModel.savedMessagesChatId()?.let { savedId ->
-                            navController.navigate(Routes.chat(savedId))
-                        }
-                    },
-                    onLogOut = appViewModel::logOut,
-                    realMode = mode == BackendMode.REAL,
-                    onSwitchMode = { real ->
-                        appViewModel.switchMode(
-                            if (real) BackendMode.REAL else BackendMode.DEMO
-                        )
-                    },
-                    onSaveApi = appViewModel::saveApiCredentials,
-                )
-            }
-            composable(Routes.SEARCH) {
-                SearchScreen(chats = chats,
-                    onBack = { navController.popBackStack() },
-                    onOpenChat = { navController.navigate(Routes.chat(it)) })
-            }
-            composable(Routes.ARCHIVED) {
-                ArchivedScreen(chats = chats,
-                    onBack = { navController.popBackStack() },
-                    onOpenChat = { navController.navigate(Routes.chat(it)) },
-                    onToggleArchive = appViewModel::toggleArchive)
-            }
-            composable(Routes.NEW_MESSAGE) {
-                NewMessageScreen(contacts = contacts,
-                    onBack = { navController.popBackStack() },
-                    onOpenChat = { navController.navigate(Routes.chat(it)) })
-            }
-            composable(
-                Routes.CHAT,
-                arguments = listOf(navArgument("chatId") { type = NavType.LongType }),
-            ) { entry ->
-                val chatId = entry.arguments?.getLong("chatId") ?: 0L
-                val chatViewModel: ChatViewModel =
-                    viewModel(factory = ChatViewModel.factory(chatId))
-                val chat by chatViewModel.chat.collectAsState()
-                val messages by chatViewModel.messages.collectAsState()
-                ChatScreen(
-                    chat = chat, messages = messages,
-                    onBack = { navController.popBackStack() },
-                    onOpenProfile = { navController.navigate(Routes.profile(chatId)) },
-                    onSend = chatViewModel::send,
-                    onEdit = chatViewModel::edit,
-                    onDelete = chatViewModel::delete,
-                    onReact = chatViewModel::react,
-                    onToggleMute = chatViewModel::toggleMute,
-                )
-            }
-            composable(
-                Routes.PROFILE,
-                arguments = listOf(navArgument("chatId") { type = NavType.LongType }),
-            ) { entry ->
-                val chatId = entry.arguments?.getLong("chatId") ?: 0L
-                ProfileScreen(
-                    chat = chats.firstOrNull { it.id == chatId },
-                    members = contacts,
-                    onBack = { navController.popBackStack() },
-                    onToggleMute = { appViewModel.toggleMute(chatId) },
-                )
-            }
+    }
+}
+
+@Composable
+private fun ChatDetailPane(
+    chatId: Long,
+    showBackButton: Boolean,
+    onBack: () -> Unit,
+    onOpenProfile: () -> Unit,
+) {
+    val chatViewModel: ChatViewModel = viewModel(
+        key = "chat-$chatId",
+        factory = ChatViewModel.factory(chatId),
+    )
+    val chat by chatViewModel.chat.collectAsState()
+    val messages by chatViewModel.messages.collectAsState()
+    ChatScreen(
+        chat = chat, messages = messages,
+        onBack = onBack,
+        onOpenProfile = onOpenProfile,
+        onSend = chatViewModel::send,
+        onEdit = chatViewModel::edit,
+        onDelete = chatViewModel::delete,
+        onReact = chatViewModel::react,
+        onToggleMute = chatViewModel::toggleMute,
+        showBackButton = showBackButton,
+    )
+}
+
+@Composable
+private fun EmptyDetailPane() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                Icons.AutoMirrored.Filled.Chat,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(56.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "选择一个对话",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

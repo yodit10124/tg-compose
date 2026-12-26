@@ -2,6 +2,7 @@ package app.tgcompose.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tgcompose.data.model.CallRecord
 import app.tgcompose.data.model.Contact
@@ -42,6 +45,7 @@ import app.tgcompose.ui.components.Avatar
 fun ContactsScreen(
     contacts: List<Contact>,
     onOpenChat: (Long) -> Unit,
+    bottomContentPadding: Dp = 16.dp,
 ) {
     Scaffold(
         topBar = {
@@ -54,7 +58,7 @@ fun ContactsScreen(
             )
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = bottomContentPadding)) {
             item {
                 ContactEntry(Icons.Filled.Group, "新建群组")
                 ContactEntry(Icons.Filled.Campaign, "新建频道")
@@ -72,9 +76,10 @@ fun ContactsScreen(
                     Avatar(title = contact.name, online = contact.online)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(contact.name, fontWeight = FontWeight.SemiBold)
+                        Text(contact.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             contact.username?.let { "$it · ${contact.lastSeen}" } ?: contact.lastSeen,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (contact.online) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -105,13 +110,13 @@ private fun ContactEntry(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CallsScreen(calls: List<CallRecord>) {
+fun CallsScreen(calls: List<CallRecord>, bottomContentPadding: Dp = 16.dp) {
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("通话", fontWeight = FontWeight.SemiBold) })
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = bottomContentPadding)) {
             item {
                 Text(
                     "通话记录（演示数据；真实通话需接入 TDLib VoIP）",
@@ -130,6 +135,7 @@ fun CallsScreen(calls: List<CallRecord>) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             call.name, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (call.missed) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurface,
                         )
