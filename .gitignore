@@ -1,0 +1,17 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/app/build
+captures
+.externalNativeBuild
+.cxx
+# Never commit your own Telegram API credentials / TDLib session data
+api_keys.properties
+*.session
+tdlib-data/
+tdlib-files/
+*.keystore
+keystore.properties

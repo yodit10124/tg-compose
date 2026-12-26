@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original paper-plane-ish vector drawn for this project.
+     Deliberately NOT the official Telegram logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M84,28 L30,50 L48,58 L54,78 L64,64 L78,74 L84,28 Z" />
+    <path
+        android:fillColor="#DCEFFB"
+        android:pathData="M48,58 L76,38 L54,66 L54,78 Z" />
+</vector>
