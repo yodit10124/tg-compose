@@ -3,7 +3,9 @@ package app.tgcompose
 import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.ChatFolder
 import app.tgcompose.data.model.ChatType
+import app.tgcompose.data.model.GifItem
 import app.tgcompose.data.model.filterChats
+import app.tgcompose.data.model.filterDemoGifs
 import app.tgcompose.ui.components.WindowWidthClass
 import app.tgcompose.ui.components.avatarColorIndex
 import app.tgcompose.ui.components.windowWidthClassFor
@@ -37,6 +39,31 @@ class LogicTest {
         assertEquals(2L, filterChats(chats, ChatFolder.ALL, "").first().id)
         assertEquals(listOf(1L), filterChats(chats, ChatFolder.ALL, "玲").map { it.id })
         assertTrue(filterChats(chats, ChatFolder.ALL, "不存在").isEmpty())
+    }
+
+    @Test
+    fun searchAcrossAllChatsIgnoresFolder() {
+        // Animated search looks across every chat, not just current folder.
+        val withUsername = chats + Chat(
+            5, "某人", ChatType.PRIVATE, "在吗", username = "@someone_demo")
+        assertEquals(listOf(5L),
+            filterChats(withUsername, ChatFolder.ALL, "someone").map { it.id })
+        assertEquals(listOf(2L),
+            filterChats(withUsername, ChatFolder.ALL, "hello").map { it.id })
+        assertTrue(filterChats(withUsername, ChatFolder.ALL, "  ").size == 5)
+    }
+
+    @Test
+    fun demoGifKeywordFiltering() {
+        val gifs = listOf(
+            GifItem("1", "猫猫跳舞", "🐱", keywords = listOf("cat", "猫")),
+            GifItem("2", "比心", "❤️", keywords = listOf("love", "爱")),
+        )
+        assertEquals(2, filterDemoGifs(gifs, "").size)
+        assertEquals(listOf("1"), filterDemoGifs(gifs, "cat").map { it.id })
+        assertEquals(listOf("1"), filterDemoGifs(gifs, "猫").map { it.id })
+        assertEquals(listOf("2"), filterDemoGifs(gifs, "LOVE").map { it.id })
+        assertTrue(filterDemoGifs(gifs, "不存在").isEmpty())
     }
 
     @Test

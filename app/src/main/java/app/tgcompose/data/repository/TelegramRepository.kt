@@ -4,7 +4,10 @@ import app.tgcompose.data.model.AuthState
 import app.tgcompose.data.model.CallRecord
 import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.Contact
+import app.tgcompose.data.model.GifItem
 import app.tgcompose.data.model.Message
+import app.tgcompose.data.model.StickerItem
+import app.tgcompose.data.model.StickerPack
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -56,6 +59,21 @@ interface TelegramRepository {
     suspend fun deleteMessage(chatId: Long, messageId: Long)
     suspend fun toggleReaction(chatId: Long, messageId: Long, emoji: String)
     suspend fun markRead(chatId: Long)
+
+    // ---- Stickers / GIF ----
+    /** Sticker packs for the picker (recent/favorites first in real mode). */
+    val stickerPacks: StateFlow<List<StickerPack>>
+    val gifResults: StateFlow<List<GifItem>>
+    val gifLoading: StateFlow<Boolean>
+
+    /** Trigger loading sticker packs (real mode fetches from TDLib). */
+    fun loadStickerPacks() {}
+
+    /** Search GIFs (real mode: @gif inline bot; demo: keyword filter). */
+    fun searchGifs(chatId: Long, query: String) {}
+
+    suspend fun sendSticker(chatId: Long, sticker: StickerItem) {}
+    suspend fun sendGif(chatId: Long, gif: GifItem) {}
 
     // ---- Chat actions ----
     suspend fun togglePin(chatId: Long)

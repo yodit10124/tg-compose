@@ -1,6 +1,7 @@
 package app.tgcompose
 
 import app.tgcompose.data.model.AuthState
+import app.tgcompose.data.model.MessageKind
 import app.tgcompose.data.repository.FakeTelegramRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -53,5 +54,24 @@ class FakeRepositoryTest {
         assertEquals(!wasMuted, repo.chat(2L)!!.muted)
         repo.markRead(2L)
         assertEquals(0, repo.chat(2L)!!.unreadCount)
+    }
+
+    @Test
+    fun sendStickerAndGif() = runTest {
+        val repo = FakeTelegramRepository()
+        assertTrue(repo.stickerPacks.value.isNotEmpty())
+        val sticker = repo.stickerPacks.value.first().stickers.first()
+        repo.sendSticker(2L, sticker)
+        val afterSticker = repo.messages(2L).value.last()
+        assertEquals(MessageKind.STICKER, afterSticker.kind)
+        assertEquals(sticker.emoji, afterSticker.mediaEmoji)
+
+        repo.searchGifs(2L, "猫")
+        assertTrue(repo.gifResults.value.isNotEmpty())
+        assertTrue(repo.gifResults.value.all { it.title.contains("猫") ||
+            it.keywords.any { k -> k.contains("猫") } })
+        repo.sendGif(2L, repo.gifResults.value.first())
+        val afterGif = repo.messages(2L).value.last()
+        assertEquals(MessageKind.GIF, afterGif.kind)
     }
 }

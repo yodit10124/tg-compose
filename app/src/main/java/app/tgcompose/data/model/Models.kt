@@ -28,6 +28,8 @@ data class Chat(
 
 data class Reaction(val emoji: String, val count: Int, val chosenByMe: Boolean = false)
 
+enum class MessageKind { TEXT, STICKER, GIF }
+
 data class Message(
     val id: Long,
     val chatId: Long,
@@ -42,7 +44,64 @@ data class Message(
     val reactions: List<Reaction> = emptyList(),
     val edited: Boolean = false,
     val pinned: Boolean = false,
+    val kind: MessageKind = MessageKind.TEXT,
+    /** Sticker/GIF fallback emoji shown while no image is downloaded. */
+    val mediaEmoji: String? = null,
+    /** Local file path of downloaded sticker image / GIF thumbnail. */
+    val mediaPath: String? = null,
+    /** GIF title/caption label. */
+    val mediaLabel: String? = null,
 )
+
+/** One sticker in the picker. [fileId] is the TDLib file id (0 in demo). */
+data class StickerItem(
+    val id: String,
+    val emoji: String,
+    val imagePath: String? = null,
+    val fileId: Int = 0,
+    val thumbFileId: Int = 0,
+    val width: Int = 512,
+    val height: Int = 512,
+)
+
+data class StickerPack(
+    val id: String,
+    val title: String,
+    val iconEmoji: String,
+    val stickers: List<StickerItem>,
+)
+
+/**
+ * One GIF in the picker. Real mode: either an inline-bot result
+ * ([queryId]+[resultId], sent via SendInlineQueryResultMessage) or a
+ * saved animation ([fileId], sent via InputMessageAnimation).
+ * Demo mode: [emoji]+[hueSeed] animated tile, filtered by [keywords].
+ */
+data class GifItem(
+    val id: String,
+    val title: String,
+    val emoji: String? = null,
+    val thumbnailPath: String? = null,
+    val thumbFileId: Int = 0,
+    val fileId: Int = 0,
+    val queryId: Long = 0L,
+    val resultId: String? = null,
+    val width: Int = 320,
+    val height: Int = 240,
+    val duration: Int = 0,
+    val hueSeed: Int = 0,
+    val keywords: List<String> = emptyList(),
+)
+
+/** Pure demo-GIF keyword filtering, unit-tested. */
+fun filterDemoGifs(gifs: List<GifItem>, query: String): List<GifItem> {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return gifs
+    return gifs.filter { gif ->
+        gif.title.lowercase().contains(q) ||
+            gif.keywords.any { it.lowercase().contains(q) }
+    }
+}
 
 data class Contact(
     val id: Long,

@@ -1,11 +1,20 @@
 package app.tgcompose.ui.screens
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,6 +63,7 @@ import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,7 +88,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -86,14 +100,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.ChatType
+import app.tgcompose.data.model.GifItem
+import app.tgcompose.data.model.MessageKind
+import app.tgcompose.data.model.StickerItem
+import app.tgcompose.data.model.StickerPack
 import app.tgcompose.data.model.Message
 import app.tgcompose.data.model.MessageStatus
 import app.tgcompose.ui.components.Avatar
 import app.tgcompose.ui.components.liquidGlass
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
+
+private enum class PanelTab(val label: String) { EMOJI("表情"), STICKER("贴纸"), GIF("GIF") }
 
 private val QuickReactions = listOf("❤️", "👍", "🔥", "😂", "😮", "😢", "🙏")
 private val EmojiPanel = listOf(
@@ -114,6 +135,13 @@ fun ChatScreen(
     onDelete: (Long) -> Unit,
     onReact: (Long, String) -> Unit,
     onToggleMute: () -> Unit,
+    stickerPacks: List<StickerPack> = emptyList(),
+    gifResults: List<GifItem> = emptyList(),
+    gifLoading: Boolean = false,
+    onLoadStickerPacks: () -> Unit = {},
+    onSendSticker: (StickerItem) -> Unit = {},
+    onSearchGifs: (String) -> Unit = {},
+    onSendGif: (GifItem) -> Unit = {},
     showBackButton: Boolean = true,
 ) {
     if (chat == null) {
@@ -126,7 +154,7 @@ fun ChatScreen(
     var replyTo by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
     var showAttach by remember { mutableStateOf(false) }
-    var showEmoji by remember { mutableStateOf(false) }
+    var panelTab by remember { mutableStateOf<PanelTab?>(null) }
     var menuMessage by remember { mutableStateOf<Message?>(null) }
     var topMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -234,7 +262,7 @@ fun ChatScreen(
                 // Extra bottom padding: messages scroll under the glass bar.
                 contentPadding = PaddingValues(
                     start = 12.dp, end = 12.dp, top = 12.dp,
-                    bottom = if (replyTo != null || editing != null) 176.dp else 104.dp,
+                    bottom = when { panelTab != null -> 392.dp; replyTo != null || editing != null -> 176.dp; else -> 104.dp },
                 ),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -316,7 +344,7 @@ fun ChatScreen(
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(onClick = { showEmoji = !showEmoji }) {
+                IconButton(onClick = { panelTab = if (panelTab == null) PanelTab.EMOJI else null }) {
                     Icon(Icons.Filled.EmojiEmotions, contentDescription = "表情")
                 }
                 TextField(
@@ -351,25 +379,20 @@ fun ChatScreen(
                     }
                 }
             }
-            if (showEmoji) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 48.dp),
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .height(200.dp)
-                        .liquidGlass(hazeState, RoundedCornerShape(28.dp), elevation = 10.dp),
-                    contentPadding = PaddingValues(8.dp),
-                ) {
-                    items(EmojiPanel) { emoji ->
-                        Text(
-                            emoji,
-                            style = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier
-                                .clickable { input += emoji }
-                                .padding(8.dp),
-                        )
-                    }
-                }
+            panelTab?.let { tab ->
+                MediaPanel(
+                    tab = tab,
+                    onTabChange = { panelTab = it },
+                    hazeState = hazeState,
+                    onEmoji = { input += it },
+                    stickerPacks = stickerPacks,
+                    gifResults = gifResults,
+                    gifLoading = gifLoading,
+                    onLoadStickerPacks = onLoadStickerPacks,
+                    onSendSticker = { onSendSticker(it); panelTab = null },
+                    onSearchGifs = onSearchGifs,
+                    onSendGif = { onSendGif(it); panelTab = null },
+                )
             }
         }
     
@@ -425,7 +448,7 @@ fun ChatScreen(
                 AttachRow(Icons.Filled.Share, "转发") {
                     menuMessage = null; toastDemo(context, "转发")
                 }
-                if (msg.outgoing) {
+                if (msg.outgoing && msg.kind == MessageKind.TEXT) {
                     AttachRow(Icons.Filled.Edit, "编辑") {
                         editing = msg; replyTo = null; input = msg.text; menuMessage = null
                     }
@@ -474,6 +497,10 @@ private fun MessageBubble(
     onLongClick: () -> Unit,
     onReactionClick: (String) -> Unit,
 ) {
+    if (message.kind != MessageKind.TEXT) {
+        MediaMessage(message, maxBubbleWidth, showSender, onLongClick, onReactionClick)
+        return
+    }
     val bubbleColor = if (message.outgoing) MaterialTheme.colorScheme.primaryContainer
     else MaterialTheme.colorScheme.surfaceVariant
     val textColor = if (message.outgoing) MaterialTheme.colorScheme.onPrimaryContainer
@@ -587,5 +614,428 @@ private fun AttachRow(
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(20.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+// ---------------------------------------------------------------------
+// Emoji / sticker / GIF panel (liquid glass) + media message rendering
+// ---------------------------------------------------------------------
+
+@Composable
+private fun MediaPanel(
+    tab: PanelTab,
+    onTabChange: (PanelTab) -> Unit,
+    hazeState: HazeState,
+    onEmoji: (String) -> Unit,
+    stickerPacks: List<StickerPack>,
+    gifResults: List<GifItem>,
+    gifLoading: Boolean,
+    onLoadStickerPacks: () -> Unit,
+    onSendSticker: (StickerItem) -> Unit,
+    onSearchGifs: (String) -> Unit,
+    onSendGif: (GifItem) -> Unit,
+) {
+    var selectedPack by remember { mutableStateOf(0) }
+    var gifQuery by remember { mutableStateOf("") }
+
+    LaunchedEffect(tab) {
+        if (tab == PanelTab.STICKER) onLoadStickerPacks()
+    }
+    // Debounced GIF search (also fires once when the GIF tab opens).
+    LaunchedEffect(tab, gifQuery) {
+        if (tab == PanelTab.GIF) {
+            kotlinx.coroutines.delay(400)
+            onSearchGifs(gifQuery)
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(top = 8.dp)
+            .height(300.dp)
+            .liquidGlass(hazeState, RoundedCornerShape(28.dp), elevation = 10.dp)
+            .padding(10.dp),
+    ) {
+        // Tab pills: 表情 / 贴纸 / GIF
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            PanelTab.entries.forEach { entry ->
+                val selected = entry == tab
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .clickable { onTabChange(entry) },
+                ) {
+                    Text(
+                        entry.label,
+                        Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        when (tab) {
+            PanelTab.EMOJI -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 48.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(4.dp),
+            ) {
+                items(EmojiPanel) { emoji ->
+                    Text(
+                        emoji,
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier
+                            .clickable { onEmoji(emoji) }
+                            .padding(8.dp),
+                    )
+                }
+            }
+
+            PanelTab.STICKER -> {
+                if (stickerPacks.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(Modifier.size(28.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "正在加载贴纸包…\n（真实模式显示你已添加的贴纸包）",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    val packIndex = selectedPack.coerceIn(0, stickerPacks.lastIndex)
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                    ) {
+                        items(stickerPacks.size) { index ->
+                            val pack = stickerPacks[index]
+                            val selected = index == packIndex
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected)
+                                    MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = 0.55f),
+                                modifier = Modifier.clickable { selectedPack = index },
+                            ) {
+                                Text(
+                                    "${pack.iconEmoji} ${pack.title}",
+                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 76.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(stickerPacks[packIndex].stickers, key = { it.id }) { sticker ->
+                            Box(
+                                Modifier.aspectRatio(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onSendSticker(sticker) }
+                                    .padding(6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (sticker.imagePath != null) {
+                                    LocalImage(
+                                        sticker.imagePath,
+                                        Modifier.fillMaxSize(),
+                                        ContentScale.Fit,
+                                    )
+                                } else {
+                                    Text(sticker.emoji, fontSize = 44.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            PanelTab.GIF -> {
+                TextField(
+                    value = gifQuery, onValueChange = { gifQuery = it },
+                    placeholder = { Text("搜索 GIF，如 猫 / 开心 / cat") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = if (gifQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { gifQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "清除")
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedContainerColor =
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        unfocusedContainerColor =
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                when {
+                    gifLoading && gifResults.isEmpty() -> Box(
+                        Modifier.fillMaxSize(), contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator(Modifier.size(28.dp)) }
+                    gifResults.isEmpty() -> Box(
+                        Modifier.fillMaxSize(), contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "没有找到 GIF，换个关键词试试",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 112.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(gifResults, key = { it.id }) { gif ->
+                            GifTile(gif) { onSendGif(gif) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GifTile(gif: GifItem, onClick: () -> Unit) {
+    Box(
+        Modifier.aspectRatio(4f / 3f)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+    ) {
+        if (gif.thumbnailPath != null) {
+            LocalImage(gif.thumbnailPath, Modifier.fillMaxSize(), ContentScale.Crop)
+        } else {
+            AnimatedGifPlaceholder(gif.emoji ?: "🎞️", gif.hueSeed, Modifier.fillMaxSize())
+        }
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color.Black.copy(alpha = 0.55f),
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+        ) {
+            Text(
+                "GIF",
+                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Text(
+            gif.title,
+            Modifier.align(Alignment.BottomStart).padding(8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Demo-mode animated GIF tile: moving gradient + bouncing emoji. */
+@Composable
+private fun AnimatedGifPlaceholder(emoji: String, hueSeed: Int, modifier: Modifier) {
+    val transition = rememberInfiniteTransition(label = "gifPlaceholder")
+    val shift by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(1600, easing = LinearEasing), RepeatMode.Reverse,
+        ),
+        label = "gifShift",
+    )
+    val base = Color.hsv(hueSeed.toFloat().mod(360f), 0.55f, 0.75f)
+    val accent = Color.hsv((hueSeed + 70).toFloat().mod(360f), 0.65f, 0.9f)
+    Box(
+        modifier.background(
+            Brush.linearGradient(
+                colors = listOf(base, accent, base),
+                start = androidx.compose.ui.geometry.Offset(shift * 300f, 0f),
+                end = androidx.compose.ui.geometry.Offset(300f + shift * 300f, 300f),
+            )
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(emoji, fontSize = (40 + shift * 10).sp)
+    }
+}
+
+/** Decode a local image file (webp/png/jpeg) without an image library. */
+@Composable
+private fun LocalImage(path: String, modifier: Modifier, contentScale: ContentScale) {
+    val bitmap = remember(path) {
+        runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = null,
+            modifier = modifier,
+            contentScale = contentScale,
+        )
+    } else {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("🖼️", fontSize = 32.sp)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MediaMessage(
+    message: Message,
+    maxBubbleWidth: Dp,
+    showSender: Boolean,
+    onLongClick: () -> Unit,
+    onReactionClick: (String) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start,
+    ) {
+        Column(horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start) {
+            if (showSender && message.senderName != null) {
+                Text(
+                    message.senderName, fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+            when (message.kind) {
+                MessageKind.STICKER -> Box(
+                    Modifier.size(168.dp)
+                        .combinedClickable(onClick = {}, onLongClick = onLongClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (message.mediaPath != null) {
+                        LocalImage(message.mediaPath, Modifier.fillMaxSize(), ContentScale.Fit)
+                    } else {
+                        Text(message.mediaEmoji ?: "🙂", fontSize = 110.sp)
+                    }
+                }
+                MessageKind.GIF -> Box(
+                    Modifier.widthIn(max = min(maxBubbleWidth, 300.dp))
+                        .width(260.dp)
+                        .aspectRatio(4f / 3f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .combinedClickable(onClick = {}, onLongClick = onLongClick),
+                ) {
+                    if (message.mediaPath != null) {
+                        LocalImage(message.mediaPath, Modifier.fillMaxSize(), ContentScale.Crop)
+                    } else {
+                        AnimatedGifPlaceholder(
+                            message.mediaEmoji ?: "🎞️",
+                            (message.id % 360).toInt(),
+                            Modifier.fillMaxSize(),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                    ) {
+                        Text(
+                            "GIF",
+                            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    message.mediaLabel?.let { label ->
+                        Text(
+                            label,
+                            Modifier.align(Alignment.BottomStart).padding(10.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                MessageKind.TEXT -> Unit
+            }
+            // Time + ticks pill under the media (official style).
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+                modifier = Modifier.padding(top = 3.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        message.time,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (message.outgoing) {
+                        Spacer(Modifier.width(3.dp))
+                        Icon(
+                            if (message.status == MessageStatus.READ) Icons.Filled.DoneAll
+                            else Icons.Filled.Done,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+            if (message.reactions.isNotEmpty()) {
+                Row(
+                    Modifier.padding(top = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    message.reactions.forEach { reaction ->
+                        Surface(
+                            shape = CircleShape,
+                            color = if (reaction.chosenByMe) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable { onReactionClick(reaction.emoji) },
+                        ) {
+                            Text(
+                                "${reaction.emoji} ${reaction.count}",
+                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (reaction.chosenByMe)
+                                    MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

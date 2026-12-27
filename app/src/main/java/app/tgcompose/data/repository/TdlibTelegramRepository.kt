@@ -8,9 +8,13 @@ import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.ChatType
 import app.tgcompose.data.model.Contact
 import app.tgcompose.data.model.CurrentUser
+import app.tgcompose.data.model.GifItem
+import app.tgcompose.data.model.MessageKind
 import app.tgcompose.data.model.Message
 import app.tgcompose.data.model.MessageStatus
 import app.tgcompose.data.model.Reaction
+import app.tgcompose.data.model.StickerItem
+import app.tgcompose.data.model.StickerPack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
@@ -97,6 +103,25 @@ class TdlibTelegramRepository(
     private val pinnedTexts = mutableMapOf<Long, String>()
     private val fetchingUsers = mutableSetOf<Long>()
     private var contactUserIds: List<Long> = emptyList()
+
+    // ---- Stickers / GIF state ----
+    private val _stickerPacks = MutableStateFlow<List<StickerPack>>(emptyList())
+    override val stickerPacks: StateFlow<List<StickerPack>> = _stickerPacks.asStateFlow()
+    private val _gifResults = MutableStateFlow<List<GifItem>>(emptyList())
+    override val gifResults: StateFlow<List<GifItem>> = _gifResults.asStateFlow()
+    private val _gifLoading = MutableStateFlow(false)
+    override val gifLoading: StateFlow<Boolean> = _gifLoading.asStateFlow()
+
+    /** Raw picker data (image paths resolved from [downloadedPaths]). */
+    private var rawStickerPacks: List<StickerPack> = emptyList()
+    private var rawGifResults: List<GifItem> = emptyList()
+    private val downloadedPaths = mutableMapOf<Int, String>()
+    private val downloadingFiles = mutableSetOf<Int>()
+    private val downloadSemaphore = Semaphore(4)
+    @Volatile private var stickerPacksLoading = false
+    @Volatile private var stickerPacksLoaded = false
+    @Volatile private var gifBotUserId: Long = 0L
+    private var gifSearchJob: Job? = null
 
     init {
         start()
@@ -275,10 +300,15 @@ class TdlibTelegramRepository(
                     tdMessages.clear(); historyLoaded.clear()
                     historyLoading.clear(); typingTexts.clear()
                     pinnedTexts.clear(); contactUserIds = emptyList()
+                    rawStickerPacks = emptyList(); rawGifResults = emptyList()
+                    downloadedPaths.clear(); downloadingFiles.clear()
+                    stickerPacksLoaded = false; gifBotUserId = 0L
                     meId = 0L
                 }
                 _chats.value = emptyList()
                 _contacts.value = emptyList()
+                _stickerPacks.value = emptyList()
+                _gifResults.value = emptyList()
                 synchronized(lock) { messageFlows.values.forEach { it.value = emptyList() } }
                 if (restartAfterClose) {
                     restartAfterClose = false
@@ -442,6 +472,14 @@ class TdlibTelegramRepository(
                 }
             }
             is TdApi.UpdateChatAction -> onChatAction(update)
+            is TdApi.UpdateFile -> {
+                val local = update.file.local
+                if (local != null && local.isDownloadingCompleted &&
+                    !local.path.isNullOrBlank()
+                ) {
+                    onFileDownloaded(update.file.id, local.path)
+                }
+            }
             else -> Unit
         }
     }
@@ -793,6 +831,18 @@ class TdlibTelegramRepository(
             reactions = reactions,
             edited = msg.editDate > 0,
             pinned = msg.isPinned,
+            kind = when (msg.content) {
+                is TdApi.MessageSticker -> MessageKind.STICKER
+                is TdApi.MessageAnimation -> MessageKind.GIF
+                else -> MessageKind.TEXT
+            },
+            mediaEmoji = (msg.content as? TdApi.MessageSticker)
+                ?.sticker?.emoji?.ifBlank { null },
+            mediaPath = mediaPathFor(msg.content),
+            mediaLabel = (msg.content as? TdApi.MessageAnimation)?.let { anim ->
+                anim.caption?.text?.ifBlank { null }
+                    ?: anim.animation?.fileName?.ifBlank { null }
+            },
         )
     }
 
@@ -868,6 +918,279 @@ class TdlibTelegramRepository(
         runCatching {
             send(TdApi.ViewMessages(chatId, longArrayOf(lastId), null, true))
         }
+    }
+
+
+    // ------------------------------------------------------------------
+    // Stickers / GIF
+    // ------------------------------------------------------------------
+
+    /** Local path for a sticker/GIF image, downloading it if needed. */
+    private fun mediaPathFor(content: TdApi.MessageContent?): String? = when (content) {
+        is TdApi.MessageSticker -> content.sticker?.let { sticker ->
+            requestDownload(stickerImageFile(sticker))
+        }
+        is TdApi.MessageAnimation ->
+            requestDownload(content.animation?.thumbnail?.file)
+        else -> null
+    }
+
+    /** Best displayable image file for a sticker (webp/png/jpeg only). */
+    private fun stickerImageFile(sticker: TdApi.Sticker): TdApi.File? {
+        val thumb = sticker.thumbnail
+        if (thumb != null && thumb.format !is TdApi.ThumbnailFormatTgs &&
+            thumb.format !is TdApi.ThumbnailFormatWebm &&
+            thumb.format !is TdApi.ThumbnailFormatMpeg4 &&
+            thumb.format !is TdApi.ThumbnailFormatGif
+        ) {
+            return thumb.file
+        }
+        // Animated .tgs/.webm stickers: only a static webp file renders.
+        return if (sticker.format is TdApi.StickerFormatWebp) sticker.sticker else null
+    }
+
+    /**
+     * Returns the local path if already downloaded; otherwise starts a
+     * background download and returns null (UI refreshes on completion
+     * via [onFileDownloaded]).
+     */
+    private fun requestDownload(file: TdApi.File?): String? {
+        if (file == null || file.id == 0) return null
+        val local = file.local
+        if (local != null && local.isDownloadingCompleted &&
+            !local.path.isNullOrBlank()
+        ) {
+            synchronized(lock) { downloadedPaths[file.id] = local.path }
+            return local.path
+        }
+        val known = synchronized(lock) { downloadedPaths[file.id] }
+        if (known != null) return known
+        if (!ready) return null
+        val shouldStart = synchronized(lock) { downloadingFiles.add(file.id) }
+        if (shouldStart) {
+            scope.launch {
+                try {
+                    val done = downloadSemaphore.withPermit {
+                        send(TdApi.DownloadFile(file.id, 16, 0, 0, true))
+                    }
+                    val path = done.local?.path
+                    if (!path.isNullOrBlank()) onFileDownloaded(file.id, path)
+                } catch (e: Exception) {
+                    // Leave placeholder; a later publish may retry.
+                } finally {
+                    synchronized(lock) { downloadingFiles.remove(file.id) }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun onFileDownloaded(fileId: Int, path: String) {
+        synchronized(lock) { downloadedPaths[fileId] = path }
+        publishStickerPacks()
+        publishGifResults()
+        val chatIds = synchronized(lock) { messageFlows.keys.toList() }
+        chatIds.forEach { publishMessages(it) }
+    }
+
+    private fun publishStickerPacks() {
+        val packs = synchronized(lock) {
+            rawStickerPacks.map { pack ->
+                pack.copy(stickers = pack.stickers.map { item ->
+                    item.copy(imagePath = downloadedPaths[item.thumbFileId])
+                })
+            }
+        }
+        _stickerPacks.value = packs
+    }
+
+    private fun publishGifResults() {
+        val gifs = synchronized(lock) {
+            rawGifResults.map { gif ->
+                gif.copy(thumbnailPath = downloadedPaths[gif.thumbFileId])
+            }
+        }
+        _gifResults.value = gifs
+    }
+
+    override fun loadStickerPacks() {
+        if (!ready || stickerPacksLoaded || stickerPacksLoading) return
+        stickerPacksLoading = true
+        scope.launch {
+            try {
+                val packs = mutableListOf<StickerPack>()
+                suspend fun addPack(
+                    id: String, title: String, icon: String,
+                    stickers: Array<TdApi.Sticker>?,
+                ) {
+                    val items = stickers.orEmpty().take(60).map { mapSticker(it) }
+                    if (items.isEmpty()) return
+                    packs.add(StickerPack(id, title, icon, items))
+                    synchronized(lock) { rawStickerPacks = packs.toList() }
+                    publishStickerPacks()
+                }
+                runCatching {
+                    addPack("recent", "最近使用", "🕘",
+                        send(TdApi.GetRecentStickers(false)).stickers)
+                }
+                runCatching {
+                    addPack("favorites", "收藏", "⭐",
+                        send(TdApi.GetFavoriteStickers()).stickers)
+                }
+                val installed = runCatching {
+                    send(TdApi.GetInstalledStickerSets(TdApi.StickerTypeRegular()))
+                }.getOrNull()
+                for (info in installed?.sets.orEmpty().take(10)) {
+                    val set = runCatching { send(TdApi.GetStickerSet(info.id)) }
+                        .getOrNull() ?: continue
+                    addPack(
+                        id = "set-${set.id}",
+                        title = set.title.orEmpty().ifBlank { "贴纸包" },
+                        icon = set.stickers?.firstOrNull()?.emoji
+                            ?.ifBlank { null } ?: "📦",
+                        stickers = set.stickers,
+                    )
+                }
+                stickerPacksLoaded = packs.isNotEmpty()
+            } finally {
+                stickerPacksLoading = false
+            }
+        }
+    }
+
+    private fun mapSticker(sticker: TdApi.Sticker): StickerItem {
+        val imageFile = stickerImageFile(sticker)
+        requestDownload(imageFile)
+        return StickerItem(
+            id = "${sticker.setId}-${sticker.id}",
+            emoji = sticker.emoji.orEmpty().ifBlank { "🙂" },
+            fileId = sticker.sticker?.id ?: 0,
+            thumbFileId = imageFile?.id ?: 0,
+            width = sticker.width.takeIf { it > 0 } ?: 512,
+            height = sticker.height.takeIf { it > 0 } ?: 512,
+        )
+    }
+
+    override suspend fun sendSticker(chatId: Long, sticker: StickerItem) {
+        val sent = send(
+            TdApi.SendMessage(
+                chatId, null, null, null, null,
+                TdApi.InputMessageSticker(
+                    TdApi.InputSticker(
+                        TdApi.InputFileId(sticker.fileId), null,
+                        sticker.width, sticker.height,
+                    ),
+                    sticker.emoji,
+                ),
+            )
+        )
+        upsertMessage(sent)
+    }
+
+    override fun searchGifs(chatId: Long, query: String) {
+        if (!ready) return
+        gifSearchJob?.cancel()
+        _gifLoading.value = true
+        gifSearchJob = scope.launch {
+            try {
+                val results = searchGifsViaInlineBot(chatId, query)
+                    .ifEmpty { searchSavedAnimations(query) }
+                synchronized(lock) { rawGifResults = results }
+                publishGifResults()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                synchronized(lock) { rawGifResults = emptyList() }
+                publishGifResults()
+            } finally {
+                _gifLoading.value = false
+            }
+        }
+    }
+
+    /** Official route: inline query to the @gif bot. */
+    private suspend fun searchGifsViaInlineBot(
+        chatId: Long, query: String,
+    ): List<GifItem> {
+        if (gifBotUserId == 0L) {
+            val botChat = send(TdApi.SearchPublicChat("gif"))
+            gifBotUserId =
+                (botChat.type as? TdApi.ChatTypePrivate)?.userId ?: 0L
+            if (gifBotUserId == 0L) return emptyList()
+        }
+        val results = send(
+            TdApi.GetInlineQueryResults(
+                gifBotUserId, chatId, null, query.trim(), "",
+            )
+        )
+        return results.results.orEmpty()
+            .filterIsInstance<TdApi.InlineQueryResultAnimation>()
+            .map { result ->
+                val anim = result.animation
+                requestDownload(anim?.thumbnail?.file)
+                GifItem(
+                    id = "inline-${result.id}",
+                    title = result.title.orEmpty()
+                        .ifBlank { anim?.fileName.orEmpty() }
+                        .ifBlank { "GIF" },
+                    thumbFileId = anim?.thumbnail?.file?.id ?: 0,
+                    fileId = anim?.animation?.id ?: 0,
+                    queryId = results.inlineQueryId,
+                    resultId = result.id,
+                    width = anim?.width ?: 320,
+                    height = anim?.height ?: 240,
+                    duration = anim?.duration ?: 0,
+                )
+            }
+    }
+
+    /** Fallback: the user's saved animations. */
+    private suspend fun searchSavedAnimations(query: String): List<GifItem> {
+        val saved = runCatching { send(TdApi.GetSavedAnimations()) }
+            .getOrNull() ?: return emptyList()
+        val q = query.trim()
+        return saved.animations.orEmpty()
+            .filter {
+                q.isEmpty() ||
+                    it.fileName.orEmpty().contains(q, ignoreCase = true)
+            }
+            .map { anim ->
+                requestDownload(anim.thumbnail?.file)
+                GifItem(
+                    id = "saved-${anim.animation?.id ?: 0}",
+                    title = anim.fileName.orEmpty().ifBlank { "GIF" },
+                    thumbFileId = anim.thumbnail?.file?.id ?: 0,
+                    fileId = anim.animation?.id ?: 0,
+                    width = anim.width,
+                    height = anim.height,
+                    duration = anim.duration,
+                )
+            }
+    }
+
+    override suspend fun sendGif(chatId: Long, gif: GifItem) {
+        val sent = if (gif.resultId != null && gif.queryId != 0L) {
+            send(
+                TdApi.SendInlineQueryResultMessage(
+                    chatId, null, null, null,
+                    gif.queryId, gif.resultId, true,
+                )
+            )
+        } else {
+            send(
+                TdApi.SendMessage(
+                    chatId, null, null, null, null,
+                    TdApi.InputMessageAnimation(
+                        TdApi.InputAnimation(
+                            TdApi.InputFileId(gif.fileId), null,
+                            intArrayOf(), gif.duration, gif.width, gif.height,
+                        ),
+                        TdApi.FormattedText("", emptyArray()),
+                        false, false,
+                    ),
+                )
+            )
+        }
+        upsertMessage(sent)
     }
 
     // ------------------------------------------------------------------

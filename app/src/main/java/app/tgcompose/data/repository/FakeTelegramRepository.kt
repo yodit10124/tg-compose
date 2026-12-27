@@ -6,9 +6,14 @@ import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.ChatType
 import app.tgcompose.data.model.Contact
 import app.tgcompose.data.model.CurrentUser
+import app.tgcompose.data.model.GifItem
+import app.tgcompose.data.model.MessageKind
 import app.tgcompose.data.model.Message
 import app.tgcompose.data.model.MessageStatus
 import app.tgcompose.data.model.Reaction
+import app.tgcompose.data.model.StickerItem
+import app.tgcompose.data.model.StickerPack
+import app.tgcompose.data.model.filterDemoGifs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -107,6 +112,8 @@ class FakeTelegramRepository : TelegramRepository {
             Message(204, 2, "对，Android 12+ 用 dynamicLightColorScheme", true, "23:05",
                 replyToText = "哇，会跟着系统壁纸变颜色吗？", replyToSender = "玲奈"),
             Message(205, 2, "暖橙灯笼今晚也亮着哦 🏮", false, "23:12"),
+            Message(206, 2, "[贴纸] 🐱", false, "23:12",
+                kind = MessageKind.STICKER, mediaEmoji = "🐱"),
         )
         3L -> listOf(
             Message(301, 3, "大家早晨 ☀️", false, "09:12", "今天", senderName = "阿明"),
@@ -188,6 +195,91 @@ class FakeTelegramRepository : TelegramRepository {
             }
             updateChat(chatId) { it.copy(lastMessage = text, lastTime = nowTime()) }
         }
+    }
+
+
+    // ---- Stickers / GIF (demo packs: big-emoji tiles) ----
+    private fun demoPack(id: String, title: String, icon: String, emojis: List<String>) =
+        StickerPack(id, title, icon, emojis.mapIndexed { i, e -> StickerItem("$id-$i", e) })
+
+    private val _stickerPacks = MutableStateFlow(
+        listOf(
+            demoPack("cats", "猫猫", "🐱", listOf(
+                "🐱", "😺", "😸", "😹", "😻", "😼", "😽", "🙀", "😿", "😾", "🐈", "🐾")),
+            demoPack("mood", "心情", "🥰", listOf(
+                "🥰", "😂", "🤣", "😍", "🤩", "😎", "🥳", "😭", "😱", "🤔", "🫠", "🥹")),
+            demoPack("daily", "日常", "🏮", listOf(
+                "🏮", "☕", "🍜", "🎉", "🔥", "❤️", "👍", "🙏", "💪", "🌙", "⭐", "🍀")),
+        )
+    )
+    override val stickerPacks: StateFlow<List<StickerPack>> = _stickerPacks.asStateFlow()
+
+    private val demoGifs = listOf(
+        GifItem("gif-cat", "猫猫跳舞", "🐱", hueSeed = 20,
+            keywords = listOf("cat", "猫", "跳舞", "dance")),
+        GifItem("gif-laugh", "笑到打滚", "🤣", hueSeed = 45,
+            keywords = listOf("laugh", "笑", "哈哈", "funny")),
+        GifItem("gif-heart", "比心", "❤️", hueSeed = 350,
+            keywords = listOf("love", "爱", "心", "heart")),
+        GifItem("gif-party", "开派对啦", "🎉", hueSeed = 280,
+            keywords = listOf("party", "派对", "庆祝", "happy")),
+        GifItem("gif-fire", "燃起来", "🔥", hueSeed = 15,
+            keywords = listOf("fire", "火", "燃", "hot")),
+        GifItem("gif-sleep", "晚安好梦", "🌙", hueSeed = 240,
+            keywords = listOf("sleep", "晚安", "睡", "night")),
+        GifItem("gif-food", "干饭时间", "🍜", hueSeed = 35,
+            keywords = listOf("food", "吃", "饭", "饿")),
+        GifItem("gif-clap", "鼓掌", "👏", hueSeed = 160,
+            keywords = listOf("clap", "鼓掌", "赞", "good")),
+        GifItem("gif-rain", "下雨天", "🌧️", hueSeed = 210,
+            keywords = listOf("rain", "雨", "天气")),
+        GifItem("gif-star", "闪闪发光", "⭐", hueSeed = 55,
+            keywords = listOf("star", "星", "闪")),
+    )
+    private val _gifResults = MutableStateFlow(demoGifs)
+    override val gifResults: StateFlow<List<GifItem>> = _gifResults.asStateFlow()
+    private val _gifLoading = MutableStateFlow(false)
+    override val gifLoading: StateFlow<Boolean> = _gifLoading.asStateFlow()
+
+    override fun searchGifs(chatId: Long, query: String) {
+        _gifResults.value = filterDemoGifs(demoGifs, query)
+    }
+
+    override suspend fun sendSticker(chatId: Long, sticker: StickerItem) {
+        appendMediaMessage(
+            chatId,
+            text = "[贴纸] ${sticker.emoji}",
+            kind = MessageKind.STICKER,
+            mediaEmoji = sticker.emoji,
+            mediaPath = sticker.imagePath,
+        )
+    }
+
+    override suspend fun sendGif(chatId: Long, gif: GifItem) {
+        appendMediaMessage(
+            chatId,
+            text = "[GIF] ${gif.title}",
+            kind = MessageKind.GIF,
+            mediaEmoji = gif.emoji,
+            mediaPath = gif.thumbnailPath,
+            mediaLabel = gif.title,
+        )
+    }
+
+    private fun appendMediaMessage(
+        chatId: Long, text: String, kind: MessageKind,
+        mediaEmoji: String?, mediaPath: String?, mediaLabel: String? = null,
+    ) {
+        val flow = messageFlows.getOrPut(chatId) { MutableStateFlow(seedMessages(chatId)) }
+        val msg = Message(
+            id = nextMessageId++, chatId = chatId, text = text, outgoing = true,
+            time = nowTime(), status = MessageStatus.SENT,
+            kind = kind, mediaEmoji = mediaEmoji,
+            mediaPath = mediaPath, mediaLabel = mediaLabel,
+        )
+        flow.update { it + msg }
+        updateChat(chatId) { it.copy(lastMessage = text, lastTime = msg.time) }
+        simulateReply(chatId)
     }
 
     override suspend fun editMessage(chatId: Long, messageId: Long, newText: String) {

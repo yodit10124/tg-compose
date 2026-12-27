@@ -1,6 +1,20 @@
 package app.tgcompose.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -10,7 +24,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +41,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material3.Badge
@@ -41,8 +58,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +70,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,18 +100,29 @@ fun ChatListScreen(
     selectedChatId: Long? = null,
 ) {
     var folder by remember { mutableStateOf(ChatFolder.ALL) }
+    var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val visible = filterChats(chats.filterNot { it.archived }, folder, query)
+    // While searching, look across all chats (ignore folder tabs).
+    val visible = filterChats(
+        chats.filterNot { it.archived },
+        if (searching) ChatFolder.ALL else folder,
+        if (searching) query else "",
+    )
+
+    BackHandler(enabled = searching) {
+        searching = false
+        query = ""
+    }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("TG Compose", fontWeight = FontWeight.SemiBold) },
-                actions = {
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(Icons.Filled.Search, contentDescription = "搜索")
-                    }
-                },
+            AnimatedSearchTopBar(
+                searching = searching,
+                query = query,
+                onQueryChange = { query = it },
+                onOpenSearch = { searching = true },
+                onCloseSearch = { searching = false; query = "" },
+                onOpenGlobalSearch = onOpenSearch,
             )
         },
         floatingActionButton = {
@@ -100,31 +136,29 @@ fun ChatListScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it },
-                placeholder = { Text("搜索") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            ScrollableTabRow(
-                selectedTabIndex = folder.ordinal,
-                edgePadding = 8.dp,
+            AnimatedVisibility(
+                visible = !searching,
+                enter = expandVertically(spring(stiffness = 420f)) + fadeIn(tween(200)),
+                exit = shrinkVertically(spring(stiffness = 420f)) + fadeOut(tween(150)),
             ) {
-                ChatFolder.entries.forEach { f ->
-                    Tab(
-                        selected = folder == f,
-                        onClick = { folder = f },
-                        text = { Text(f.label) },
-                    )
+                ScrollableTabRow(
+                    selectedTabIndex = folder.ordinal,
+                    edgePadding = 8.dp,
+                ) {
+                    ChatFolder.entries.forEach { f ->
+                        Tab(
+                            selected = folder == f,
+                            onClick = { folder = f },
+                            text = { Text(f.label) },
+                        )
+                    }
                 }
             }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = bottomContentPadding),
             ) {
-                if (archivedCount > 0 && query.isBlank()) {
+                if (archivedCount > 0 && !searching) {
                     item(key = "archived") {
                         Row(
                             modifier = Modifier
@@ -167,7 +201,8 @@ fun ChatListScreen(
                 if (visible.isEmpty()) {
                     item {
                         Text(
-                            "没有找到对话",
+                            if (searching && query.isNotBlank()) "没有找到相关对话"
+                            else "没有找到对话",
                             modifier = Modifier.padding(32.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -323,6 +358,8 @@ fun SearchScreen(
     onOpenChat: (Long) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     val results = if (query.isBlank()) emptyList()
     else chats.filter {
         it.title.contains(query, true) || it.lastMessage.contains(query, true) ||
@@ -335,8 +372,16 @@ fun SearchScreen(
                     OutlinedTextField(
                         value = query, onValueChange = { query = it },
                         placeholder = { Text("搜索对话、联系人、消息") },
+                        trailingIcon = if (query.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "清除")
+                                }
+                            }
+                        } else null,
                         singleLine = true, shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .focusRequester(focusRequester),
                     )
                 },
                 navigationIcon = {
@@ -438,6 +483,168 @@ private fun EntryRow(
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * Top bar with a compact glass search button. Tapping it morphs the bar
+ * into an animated search field expanding from the button side
+ * (spring expand + fade); cancel/back collapses it back into the button.
+ * Long-pressing the button opens the full global search screen.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AnimatedSearchTopBar(
+    searching: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onOpenGlobalSearch: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(searching) {
+        if (searching) {
+            // Let the expand animation start, then pop the keyboard.
+            kotlinx.coroutines.delay(120)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding()
+            .height(64.dp)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = searching,
+            transitionSpec = {
+                if (targetState) {
+                    (expandHorizontally(
+                        expandFrom = Alignment.End,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                    ) + fadeIn(tween(220))) togetherWith
+                        (shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec = tween(180),
+                        ) + fadeOut(tween(140)))
+                } else {
+                    (expandHorizontally(
+                        expandFrom = Alignment.Start,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                    ) + fadeIn(tween(220))) togetherWith
+                        (shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 480f),
+                        ) + fadeOut(tween(140)))
+                }
+            },
+            label = "searchBarMorph",
+        ) { isSearching ->
+            if (!isSearching) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "TG Compose",
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Compact liquid-glass circle search button.
+                    Box(
+                        Modifier.size(44.dp)
+                            .shadow(10.dp, CircleShape, clip = false)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                            .copy(alpha = 0.75f),
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                            .copy(alpha = 0.45f),
+                                    )
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.8f),
+                                        Color.White.copy(alpha = 0.15f),
+                                    )
+                                ),
+                                CircleShape,
+                            )
+                            .combinedClickable(
+                                onClick = onOpenSearch,
+                                onLongClick = onOpenGlobalSearch,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = "搜索",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onCloseSearch) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "取消搜索",
+                        )
+                    }
+                    TextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        placeholder = { Text("搜索对话") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Search, contentDescription = null)
+                        },
+                        trailingIcon = if (query.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { onQueryChange("") }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "清除")
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = CircleShape,
+                        colors = TextFieldDefaults.colors(
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedContainerColor =
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            unfocusedContainerColor =
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        ),
+                        modifier = Modifier.weight(1f)
+                            .height(48.dp)
+                            .focusRequester(focusRequester),
+                    )
+                    Text(
+                        "取消",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onCloseSearch() }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
         }
     }
 }

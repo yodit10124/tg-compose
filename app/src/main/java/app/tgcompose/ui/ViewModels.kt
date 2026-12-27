@@ -9,7 +9,10 @@ import app.tgcompose.data.model.AuthState
 import app.tgcompose.data.model.CallRecord
 import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.Contact
+import app.tgcompose.data.model.GifItem
 import app.tgcompose.data.model.Message
+import app.tgcompose.data.model.StickerItem
+import app.tgcompose.data.model.StickerPack
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +93,18 @@ class ChatViewModel(private val chatId: Long) : ViewModel() {
         .flatMapLatest { it.messages(chatId) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.messages(chatId).value)
 
+    val stickerPacks: StateFlow<List<StickerPack>> = AppContainer.repository
+        .flatMapLatest { it.stickerPacks }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.stickerPacks.value)
+
+    val gifResults: StateFlow<List<GifItem>> = AppContainer.repository
+        .flatMapLatest { it.gifResults }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.gifResults.value)
+
+    val gifLoading: StateFlow<Boolean> = AppContainer.repository
+        .flatMapLatest { it.gifLoading }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.gifLoading.value)
+
     val chat: StateFlow<Chat?> = AppContainer.repository
         .flatMapLatest { it.chats }
         .map { list -> list.firstOrNull { it.id == chatId } }
@@ -121,6 +136,16 @@ class ChatViewModel(private val chatId: Long) : ViewModel() {
 
     fun toggleMute() =
         viewModelScope.launch { runCatching { repo.toggleMute(chatId) } }
+
+    fun loadStickerPacks() = repo.loadStickerPacks()
+
+    fun searchGifs(query: String) = repo.searchGifs(chatId, query)
+
+    fun sendSticker(sticker: StickerItem) =
+        viewModelScope.launch { runCatching { repo.sendSticker(chatId, sticker) } }
+
+    fun sendGif(gif: GifItem) =
+        viewModelScope.launch { runCatching { repo.sendGif(chatId, gif) } }
 
     companion object {
         fun factory(chatId: Long): ViewModelProvider.Factory =

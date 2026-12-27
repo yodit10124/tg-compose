@@ -371,6 +371,9 @@ private fun ChatDetailPane(
     )
     val chat by chatViewModel.chat.collectAsState()
     val messages by chatViewModel.messages.collectAsState()
+    val stickerPacks by chatViewModel.stickerPacks.collectAsState()
+    val gifResults by chatViewModel.gifResults.collectAsState()
+    val gifLoading by chatViewModel.gifLoading.collectAsState()
     ChatScreen(
         chat = chat, messages = messages,
         onBack = onBack,
@@ -380,6 +383,13 @@ private fun ChatDetailPane(
         onDelete = chatViewModel::delete,
         onReact = chatViewModel::react,
         onToggleMute = chatViewModel::toggleMute,
+        stickerPacks = stickerPacks,
+        gifResults = gifResults,
+        gifLoading = gifLoading,
+        onLoadStickerPacks = chatViewModel::loadStickerPacks,
+        onSendSticker = chatViewModel::sendSticker,
+        onSearchGifs = chatViewModel::searchGifs,
+        onSendGif = chatViewModel::sendGif,
         showBackButton = showBackButton,
     )
 }
