@@ -360,8 +360,6 @@ fun SearchScreen(
 ) {
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
-    // Glass transparency off (default): solid opaque button/field, no alpha.
-    val glass = LocalGlassTransparency.current
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     val results = if (query.isBlank()) emptyList()
     else chats.filter {
@@ -507,6 +505,8 @@ private fun AnimatedSearchTopBar(
     onOpenGlobalSearch: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
+    // Glass transparency off (default): solid opaque button/field, no alpha.
+    val glass = LocalGlassTransparency.current
     LaunchedEffect(searching) {
         if (searching) {
             // Let the expand animation start, then pop the keyboard.
