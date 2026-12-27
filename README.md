@@ -20,11 +20,32 @@ UI 使用 Google 最新框架 **Jetpack Compose + Material 3**，支持 **Materi
 
 APK 产物：`app/build/outputs/apk/debug/app-debug.apk`
 
-推送到 GitHub 后，`.github/workflows/android.yml` 会自动跑单元测试 + 构建，
-并把 APK 作为 artifact 上传（Actions 页面下载 `tg-compose-debug-apk`）。
+推送到 GitHub 后，`.github/workflows/android.yml` 会自动跑单元测试 + 构建
+**固定签名的 release APK**，并作为 artifact 上传（Actions 页面下载
+`tg-compose-release-apk`）。本地没有签名凭据时 `assembleRelease` 会回退
+debug 签名；本地想用正式签名，在项目根目录放一个未跟踪的
+`keystore.properties`（`storeFile` / `storePassword` / `keyAlias` /
+`keyPassword`），或设置同名环境变量 `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` /
+`KEY_ALIAS` / `KEY_PASSWORD`。密钥文件和密码**绝不提交到仓库**，
+CI 里通过 GitHub Actions Secrets（`KEYSTORE_BASE64` 等）注入。
 
 登录演示：任意手机号 → 任意 5 位验证码即可进入；验证码输入 `00000` 可体验两步验证界面；
 登录页也有「演示模式：一键进入」和「切换到真实模式（TDLib 登录）」。
+
+## 固定签名，修复覆盖安装失败（0.4.2）
+
+- **问题**：之前的 APK 是 GitHub Actions 每次构建时临时生成的 debug 签名，
+  每台构建机生成的密钥都不一样。手机上装了旧版再覆盖安装新版时签名对不上，
+  Android 直接报「应用未安装」（Android 14 上同样如此），看起来像装不了。
+- **修复**：生成一把固定的 release 签名密钥（RSA 4096，PKCS12），通过
+  GitHub Actions Secrets 注入构建；从 0.4.2 起所有版本共用同一签名，
+  以后新版本都可以**直接覆盖安装升级**，不用卸载、不用清数据。
+  签名证书 SHA-256 指纹：
+  `B2:82:8B:F5:2C:37:8C:95:73:11:A1:92:C2:26:25:A1:78:7A:9F:6D:B2:CB:89:A0:B6:3D:B4:09:0E:C6:56:1D`
+- **⚠️ 仅此一次**：0.4.2 换了签名，和手机上已装的旧版（debug 签名）
+  仍然对不上，所以装 0.4.2 前请先**卸载旧版一次**再安装。卸载会清掉
+  应用数据：真实模式需要重新登录、重新填写 `api_id` / `api_hash`。
+  之后每个新版本直接覆盖安装即可，不会再有这个问题。
 
 ## 输入栏对齐 + 玻璃透明开关（0.4.1）
 

@@ -184,7 +184,7 @@ fun SettingsScreen(
                     danger = true, onClick = { showLogoutDialog = true },
                 )
                 Text(
-                    "TG Compose 0.4.1 · 第三方客户端（" + (if (realMode) "真实模式 · TDLib" else "演示模式") + "）",
+                    "TG Compose 0.4.2 · 第三方客户端（" + (if (realMode) "真实模式 · TDLib" else "演示模式") + "）",
                     Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
