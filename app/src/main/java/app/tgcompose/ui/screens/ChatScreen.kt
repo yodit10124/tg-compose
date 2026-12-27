@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -90,6 +92,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -338,45 +341,81 @@ fun ChatScreen(
                     }
                 }
             }
+            // Input bar: same shared glass material as the bottom nav bar
+            // (Modifier.liquidGlass). All icon slots are a uniform 44dp with
+            // 24dp icons on one bottom baseline; the text field is exactly
+            // one slot tall when single-line and grows upward when multiline,
+            // so icons never jump or misalign. Mic/send share one slot.
             Row(
                 Modifier.fillMaxWidth()
                     .liquidGlass(hazeState, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(onClick = { panelTab = if (panelTab == null) PanelTab.EMOJI else null }) {
-                    Icon(Icons.Filled.EmojiEmotions, contentDescription = "表情")
-                }
-                TextField(
-                    value = input, onValueChange = { input = it },
-                    placeholder = { Text("消息") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                    ),
-                    maxLines = 5,
+                InputIconButton(
+                    icon = Icons.Filled.EmojiEmotions,
+                    description = "表情",
+                    tint = if (panelTab != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { panelTab = if (panelTab == null) PanelTab.EMOJI else null },
                 )
-                IconButton(onClick = { showAttach = true }) {
-                    Icon(Icons.Filled.AttachFile, contentDescription = "附件")
-                }
+                BasicTextField(
+                    value = input, onValueChange = { input = it },
+                    modifier = Modifier.weight(1f)
+                        .heightIn(min = InputSlotSize)
+                        .padding(horizontal = 4.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 24.sp,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    maxLines = 5,
+                    decorationBox = { innerTextField ->
+                        Box(
+                            Modifier.heightIn(min = InputSlotSize)
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (input.isEmpty()) {
+                                Text(
+                                    "消息",
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        lineHeight = 24.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                InputIconButton(
+                    icon = Icons.Filled.AttachFile,
+                    description = "附件",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { showAttach = true },
+                )
                 if (input.isBlank()) {
-                    IconButton(onClick = {
-                        Toast.makeText(context, "按住录制语音（演示）", Toast.LENGTH_SHORT).show()
-                    }) { Icon(Icons.Filled.Mic, contentDescription = "语音") }
+                    InputIconButton(
+                        icon = Icons.Filled.Mic,
+                        description = "语音",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = {
+                            Toast.makeText(context, "按住录制语音（演示）", Toast.LENGTH_SHORT).show()
+                        },
+                    )
                 } else {
-                    IconButton(onClick = {
-                        val e = editing
-                        if (e != null) onEdit(e.id, input.trim()) else onSend(input, replyTo)
-                        input = ""; replyTo = null; editing = null
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送",
-                            tint = MaterialTheme.colorScheme.primary)
-                    }
+                    InputIconButton(
+                        icon = Icons.AutoMirrored.Filled.Send,
+                        description = "发送",
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            val e = editing
+                            if (e != null) onEdit(e.id, input.trim()) else onSend(input, replyTo)
+                            input = ""; replyTo = null; editing = null
+                        },
+                    )
                 }
             }
             panelTab?.let { tab ->
@@ -461,6 +500,24 @@ fun ChatScreen(
                 }
             }
         }
+    }
+}
+
+
+/** Uniform touch-target size for every input-bar icon slot. */
+private val InputSlotSize = 44.dp
+
+/** One input-bar icon: fixed 44dp slot, 24dp icon, perfectly centered. */
+@Composable
+private fun InputIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(InputSlotSize)) {
+        Icon(icon, contentDescription = description, tint = tint,
+            modifier = Modifier.size(24.dp))
     }
 }
 

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Storage
@@ -120,6 +121,18 @@ fun SettingsScreen(
                         onSettingsChange { it.copy(dynamicColor = on) }
                     },
                 )
+                SwitchRow(
+                    icon = Icons.Filled.Opacity,
+                    title = "玻璃透明",
+                    subtitle = if (settings.glassTransparency)
+                        "底栏和聊天输入栏为半透明液态玻璃（毛玻璃模糊）"
+                    else "底栏和聊天输入栏为不透明实色（默认关闭）",
+                    checked = settings.glassTransparency,
+                    enabled = true,
+                    onCheckedChange = { on ->
+                        onSettingsChange { it.copy(glassTransparency = on) }
+                    },
+                )
                 SettingsRow(
                     icon = Icons.Filled.DarkMode,
                     title = "主题模式",
@@ -171,7 +184,7 @@ fun SettingsScreen(
                     danger = true, onClick = { showLogoutDialog = true },
                 )
                 Text(
-                    "TG Compose 0.3.0 · 第三方客户端（" + (if (realMode) "真实模式 · TDLib" else "演示模式") + "）",
+                    "TG Compose 0.4.1 · 第三方客户端（" + (if (realMode) "真实模式 · TDLib" else "演示模式") + "）",
                     Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

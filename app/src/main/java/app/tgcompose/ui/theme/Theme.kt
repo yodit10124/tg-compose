@@ -10,7 +10,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -24,7 +26,16 @@ enum class ThemeMode(val label: String) {
 data class AppSettings(
     val dynamicColor: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Liquid-glass translucency for bottom bar / input bar. Default OFF. */
+    val glassTransparency: Boolean = false,
 )
+
+/**
+ * Whether floating bars (bottom nav, chat input, reply/panel, search button)
+ * render as translucent liquid glass. Provided by [TGComposeTheme] from
+ * [AppSettings.glassTransparency]; defaults to false (opaque) everywhere.
+ */
+val LocalGlassTransparency = staticCompositionLocalOf { false }
 
 // Fallback palette (used below Android 12, or when dynamic color is off).
 // Telegram-ish blue as primary, everything else Material defaults.
@@ -76,5 +87,9 @@ fun TGComposeTheme(
         }
     }
 
-    MaterialTheme(colorScheme = colorScheme, typography = Typography(), content = content)
+    CompositionLocalProvider(
+        LocalGlassTransparency provides settings.glassTransparency,
+    ) {
+        MaterialTheme(colorScheme = colorScheme, typography = Typography(), content = content)
+    }
 }

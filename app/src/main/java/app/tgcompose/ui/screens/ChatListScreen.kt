@@ -83,6 +83,7 @@ import app.tgcompose.data.model.Chat
 import app.tgcompose.data.model.ChatFolder
 import app.tgcompose.data.model.filterChats
 import app.tgcompose.ui.components.Avatar
+import app.tgcompose.ui.theme.LocalGlassTransparency
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -359,6 +360,8 @@ fun SearchScreen(
 ) {
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
+    // Glass transparency off (default): solid opaque button/field, no alpha.
+    val glass = LocalGlassTransparency.current
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     val results = if (query.isBlank()) emptyList()
     else chats.filter {
@@ -565,10 +568,10 @@ private fun AnimatedSearchTopBar(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                            .copy(alpha = 0.75f),
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                            .copy(alpha = 0.45f),
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                            .copy(alpha = if (glass) 0.75f else 1f),
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                            .copy(alpha = if (glass) 0.45f else 1f),
                                     )
                                 )
                             )
@@ -576,8 +579,8 @@ private fun AnimatedSearchTopBar(
                                 1.dp,
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.8f),
-                                        Color.White.copy(alpha = 0.15f),
+                                        Color.White.copy(alpha = if (glass) 0.8f else 0.25f),
+                                        Color.White.copy(alpha = if (glass) 0.15f else 0.05f),
                                     )
                                 ),
                                 CircleShape,
@@ -625,10 +628,10 @@ private fun AnimatedSearchTopBar(
                         colors = TextFieldDefaults.colors(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
-                            focusedContainerColor =
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                            unfocusedContainerColor =
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            focusedContainerColor = MaterialTheme.colorScheme
+                                .surfaceContainerHigh.copy(alpha = if (glass) 0.7f else 1f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme
+                                .surfaceContainerHigh.copy(alpha = if (glass) 0.7f else 1f),
                         ),
                         modifier = Modifier.weight(1f)
                             .height(48.dp)

@@ -19,6 +19,8 @@ class SettingsStore(context: Context) {
         themeMode = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name)!!)
         }.getOrDefault(ThemeMode.SYSTEM),
+        // Default OFF, including for existing users upgrading (no stored value).
+        glassTransparency = prefs.getBoolean(KEY_GLASS, false),
     )
 
     fun update(transform: (AppSettings) -> AppSettings) {
@@ -27,11 +29,13 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putBoolean(KEY_DYNAMIC, next.dynamicColor)
             .putString(KEY_THEME, next.themeMode.name)
+            .putBoolean(KEY_GLASS, next.glassTransparency)
             .apply()
     }
 
     private companion object {
         const val KEY_DYNAMIC = "dynamic_color"
         const val KEY_THEME = "theme_mode"
+        const val KEY_GLASS = "glass_transparency"
     }
 }

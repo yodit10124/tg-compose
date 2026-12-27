@@ -10,6 +10,7 @@ import app.tgcompose.ui.components.WindowWidthClass
 import app.tgcompose.ui.components.avatarColorIndex
 import app.tgcompose.ui.components.windowWidthClassFor
 import androidx.compose.ui.unit.dp
+import app.tgcompose.ui.theme.AppSettings
 import app.tgcompose.ui.theme.useDynamicColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -71,6 +72,15 @@ class LogicTest {
         assertEquals(avatarColorIndex("玲奈"), avatarColorIndex("玲奈"))
         assertTrue(avatarColorIndex("anything") in 0..7)
         assertEquals(0, avatarColorIndex(""))
+    }
+
+    @Test
+    fun glassTransparencyDefaultsOff() {
+        // Fresh installs and upgrades (no stored value) start opaque.
+        assertFalse(AppSettings().glassTransparency)
+        assertTrue(AppSettings().copy(glassTransparency = true).glassTransparency)
+        assertFalse(AppSettings(glassTransparency = true)
+            .copy(glassTransparency = false).glassTransparency)
     }
 
     @Test

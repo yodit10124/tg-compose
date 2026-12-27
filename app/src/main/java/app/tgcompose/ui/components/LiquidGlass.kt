@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.tgcompose.ui.theme.LocalGlassTransparency
 import app.tgcompose.ui.theme.TGComposeTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -94,9 +95,16 @@ fun liquidGlassStyle(): HazeStyle {
 }
 
 /**
- * Apply the liquid-glass look to a container: soft shadow, backdrop blur,
+ * Shared material for every floating bar (bottom nav, chat input bar,
+ * reply/edit bar, emoji/sticker/GIF panel) so they always match.
+ *
+ * Glass transparency ON: soft shadow, real backdrop blur via Haze,
  * specular sheen from the top edge and a bright 1dp rim border.
  * The caller must mark the content behind it with `Modifier.haze(state)`.
+ *
+ * Glass transparency OFF (the default): same floating shape, shadow and
+ * layout, but fully opaque solid surface (dynamic-color aware), no blur
+ * or translucency, only a subtle rim border.
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -106,6 +114,18 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val surface = MaterialTheme.colorScheme.surface
     val dark = surface.luminance() < 0.5f
+    if (!LocalGlassTransparency.current) {
+        // Opaque mode: identical geometry, solid dynamic-color surface.
+        return this
+            .shadow(elevation, shape, clip = false)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                shape,
+            )
+    }
     val rim = Brush.verticalGradient(
         colors = listOf(
             Color.White.copy(alpha = if (dark) 0.45f else 0.85f),
